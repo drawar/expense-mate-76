@@ -28,7 +28,7 @@ const DailySpendingCard: React.FC<DailySpendingCardProps> = ({
     const dailyTotals = new Map<string, number>();
 
     transactions.forEach((tx) => {
-      if (tx.date && tx.amount > 0) {
+      if (tx.date) {
         const dateStr = tx.date.split("T")[0]; // Get YYYY-MM-DD
         const amount = tx.paymentAmount ?? tx.amount;
         dailyTotals.set(dateStr, (dailyTotals.get(dateStr) || 0) + amount);
@@ -37,7 +37,7 @@ const DailySpendingCard: React.FC<DailySpendingCardProps> = ({
 
     return Array.from(dailyTotals.entries()).map(([day, value]) => ({
       day,
-      value: Math.round(value * 100) / 100,
+      value: Math.max(0, Math.round(value * 100) / 100),
     }));
   }, [transactions]);
 

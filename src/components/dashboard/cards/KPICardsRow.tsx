@@ -271,9 +271,8 @@ export const CategoryInsightCards: React.FC<{ className?: string }> = ({
         { amount: number; name: string; parentId: string }
       >();
 
+      // Refunds (negative amounts) net against their category.
       transactions.forEach((tx) => {
-        if (tx.amount <= 0) return;
-
         const grossAmount = CurrencyService.convert(
           tx.paymentAmount ?? tx.amount,
           tx.paymentCurrency ?? tx.currency,
@@ -313,6 +312,10 @@ export const CategoryInsightCards: React.FC<{ className?: string }> = ({
           });
         }
       });
+
+      // A category with more refunds than spend shouldn't go negative.
+      categoryTotals.forEach((v) => (v.amount = Math.max(0, v.amount)));
+      subcategoryTotals.forEach((v) => (v.amount = Math.max(0, v.amount)));
 
       return { categoryTotals, subcategoryTotals };
     };

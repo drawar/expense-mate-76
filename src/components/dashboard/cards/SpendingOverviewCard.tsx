@@ -164,7 +164,7 @@ const SpendingOverviewCard: React.FC<SpendingOverviewCardProps> = ({
 
     filteredTransactions.forEach((tx) => {
       const txDate = startOfDay(new Date(tx.date));
-      if (txDate.getTime() === today.getTime() && tx.amount > 0) {
+      if (txDate.getTime() === today.getTime()) {
         const grossAmount = CurrencyService.convert(
           tx.paymentAmount ?? tx.amount,
           tx.paymentCurrency ?? tx.currency,
@@ -262,27 +262,25 @@ const SpendingOverviewCard: React.FC<SpendingOverviewCardProps> = ({
     // Group transactions by date and calculate cumulative spending
     const spendingByDate = new Map<string, number>();
 
-    filteredTransactions
-      .filter((tx) => tx.amount > 0)
-      .forEach((tx) => {
-        const dateKey = tx.date.split("T")[0];
-        const amount = CurrencyService.convert(
-          tx.paymentAmount ?? tx.amount,
-          tx.paymentCurrency ?? tx.currency,
-          displayCurrency
-        );
-        const reimbursed = tx.reimbursementAmount
-          ? CurrencyService.convert(
-              tx.reimbursementAmount,
-              tx.paymentCurrency ?? tx.currency,
-              displayCurrency
-            )
-          : 0;
-        spendingByDate.set(
-          dateKey,
-          (spendingByDate.get(dateKey) || 0) + amount - reimbursed
-        );
-      });
+    filteredTransactions.forEach((tx) => {
+      const dateKey = tx.date.split("T")[0];
+      const amount = CurrencyService.convert(
+        tx.paymentAmount ?? tx.amount,
+        tx.paymentCurrency ?? tx.currency,
+        displayCurrency
+      );
+      const reimbursed = tx.reimbursementAmount
+        ? CurrencyService.convert(
+            tx.reimbursementAmount,
+            tx.paymentCurrency ?? tx.currency,
+            displayCurrency
+          )
+        : 0;
+      spendingByDate.set(
+        dateKey,
+        (spendingByDate.get(dateKey) || 0) + amount - reimbursed
+      );
+    });
 
     // Sort dates and build cumulative data
     const sortedDates = Array.from(spendingByDate.keys()).sort();
