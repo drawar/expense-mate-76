@@ -13,6 +13,7 @@ import {
   ActivityIcon,
   SettingsIcon,
   WalletIcon,
+  LineChartIcon,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useState, useEffect } from "react";
@@ -25,6 +26,7 @@ const navItems = [
   { path: "/add-expense", label: "Add Expense", icon: PlusCircleIcon },
   { path: "/payment-methods", label: "Payment Methods", icon: CreditCardIcon },
   { path: "/income", label: "Income", icon: WalletIcon },
+  { path: "/insights", label: "Insights", icon: LineChartIcon },
   { path: "/points-manager", label: "Points", icon: CoinsIcon },
   { path: "/card-optimizer", label: "Card Optimizer", icon: ActivityIcon },
   { path: "/settings", label: "Settings", icon: SettingsIcon },

@@ -10,6 +10,7 @@ import {
   ActivityIcon,
   MenuIcon,
   SettingsIcon,
+  LineChartIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ClairoLogo } from "@/components/ui/clairo-logo";
@@ -86,6 +87,11 @@ const Sidebar = ({
       path: "/card-optimizer",
       label: "Card Optimizer",
       icon: <ActivityIcon size={20} />,
+    },
+    {
+      path: "/insights",
+      label: "Insights",
+      icon: <LineChartIcon size={20} />,
     },
     { path: "/settings", label: "Settings", icon: <SettingsIcon size={20} /> },
   ];

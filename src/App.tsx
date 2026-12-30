@@ -27,6 +27,7 @@ const DeleteMembershipRewards = lazy(
 const Settings = lazy(() => import("./pages/Settings"));
 const PointsManager = lazy(() => import("./pages/PointsManager"));
 const Income = lazy(() => import("./pages/Income"));
+const Insights = lazy(() => import("./pages/Insights"));
 import { supabase } from "@/integrations/supabase/client";
 import { initializeRuleRepository } from "@/core/rewards/RuleRepository";
 import { LocaleService } from "@/core/locale";
@@ -248,6 +249,18 @@ function App() {
                         <MainLayout>
                           <Suspense fallback={<PageLoader />}>
                             <Income />
+                          </Suspense>
+                        </MainLayout>
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/insights"
+                    element={
+                      <ProtectedRoute>
+                        <MainLayout>
+                          <Suspense fallback={<PageLoader />}>
+                            <Insights />
                           </Suspense>
                         </MainLayout>
                       </ProtectedRoute>

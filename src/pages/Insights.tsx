@@ -1,0 +1,426 @@
+/**
+ * Insights (Health Check): month-by-month spending trend and a ranked list
+ * of what to cut. One-offs are marked by the user via the transaction's
+ * "exclude from budget" flag and can be toggled out of the trend here.
+ */
+import React, { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { format, parse } from "date-fns";
+import { SparklesIcon } from "lucide-react";
+import {
+  Bar,
+  CartesianGrid,
+  ComposedChart,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import CategoryDrilldownSheet from "@/components/dashboard/CategoryDrilldownSheet";
+import { useCurrencyFormatter } from "@/hooks/useCurrencyFormatter";
+import { useInsightsPage } from "@/hooks/useInsightsPage";
+import { useTransactionsQuery } from "@/hooks/queries/useTransactionsQuery";
+import { editTransaction } from "@/core/storage";
+import {
+  buildAiPayload,
+  fetchAiSummary,
+} from "@/core/insights/AiSummaryService";
+import { getEffectiveCategory } from "@/utils/categoryMapping";
+import { monthKey } from "@/utils/insights/monthlyTrend";
+import type { Currency } from "@/types";
+
+const CURRENCY: Currency = "CAD";
+const TIER_COLORS = {
+  Essentials: "#7C9885",
+  Lifestyle: "#C9A66B",
+  Other: "#9AA5B1",
+} as const;
+
+const monthLabel = (m: string) =>
+  format(parse(m, "yyyy-MM", new Date()), "MMM yy");
+
+const Insights: React.FC = () => {
+  const qc = useQueryClient();
+  const { formatCurrency } = useCurrencyFormatter(CURRENCY);
+  const { data: allTransactions = [] } = useTransactionsQuery();
+  const {
+    isLoading,
+    range,
+    setRange,
+    excludeOneOffs,
+    setExcludeOneOffs,
+    series,
+    seriesAll,
+    candidates,
+    totalPotentialSaving,
+    oneOffs,
+  } = useInsightsPage(CURRENCY);
+
+  const [drillCategory, setDrillCategory] = useState<string | null>(null);
+  const [aiText, setAiText] = useState<string>("");
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  // Chart data: stacked tiers + trailing 3-month average of the total.
+  const chartData = useMemo(
+    () =>
+      series.map((b, i) => {
+        const window = series.slice(Math.max(0, i - 2), i + 1);
+        return {
+          month: monthLabel(b.month),
+          Essentials: Math.round(b.byTier.Essentials),
+          Lifestyle: Math.round(b.byTier.Lifestyle),
+          Other: Math.round(b.byTier.Other),
+          avg3: Math.round(
+            window.reduce((s, x) => s + x.total, 0) / window.length
+          ),
+        };
+      }),
+    [series]
+  );
+
+  // Category × month table (top 8 categories by total in range).
+  const topCategories = useMemo(() => {
+    const totals: Record<string, number> = {};
+    series.forEach((b) =>
+      Object.entries(b.byCategory).forEach(
+        ([c, v]) => (totals[c] = (totals[c] ?? 0) + v)
+      )
+    );
+    return Object.entries(totals)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([c]) => c);
+  }, [series]);
+
+  const completed = series.slice(0, -1);
+  const avgMonthly = completed.length
+    ? completed.reduce((s, b) => s + b.total, 0) / completed.length
+    : 0;
+  const oneOffImpact =
+    seriesAll.reduce((s, b) => s + b.total, 0) -
+    series.reduce((s, b) => s + b.total, 0);
+
+  const drillTransactions = useMemo(() => {
+    if (!drillCategory) return [];
+    const keys = new Set(series.map((b) => b.month));
+    return allTransactions.filter(
+      (t) =>
+        keys.has(monthKey(t.date)) &&
+        getEffectiveCategory(t) === drillCategory &&
+        (!excludeOneOffs || !t.excludeFromBudget)
+    );
+  }, [drillCategory, allTransactions, series, excludeOneOffs]);
+
+  const includeAgain = async (id: string) => {
+    try {
+      await editTransaction(id, { excludeFromBudget: false });
+      await qc.invalidateQueries({ queryKey: ["transactions"] });
+      toast.success("Included in spending again");
+    } catch {
+      toast.error("Could not update transaction");
+    }
+  };
+
+  const generateAi = async () => {
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      setAiText(
+        await fetchAiSummary(buildAiPayload(series, candidates, CURRENCY))
+      );
+    } catch (e) {
+      setAiError(e instanceof Error ? e.message : "AI summary failed");
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen">
+      <div className="container max-w-4xl mx-auto pb-16 px-4 md:px-6">
+        <div className="mt-4 mb-6">
+          <h1 className="text-2xl font-medium tracking-tight text-gradient">
+            Insights
+          </h1>
+          <p className="text-muted-foreground mt-1 text-sm">
+            Month-by-month spending and what to cut. Mark one-off purchases in{" "}
+            <Link to="/transactions" className="underline">
+              Transactions
+            </Link>{" "}
+            (exclude from budget) to see your real run-rate.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-4 mb-4">
+          <div className="flex gap-1">
+            {([6, 12] as const).map((r) => (
+              <Button
+                key={r}
+                size="sm"
+                variant={range === r ? "default" : "outline"}
+                onClick={() => setRange(r)}
+              >
+                {r} months
+              </Button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2">
+            <Switch
+              id="exclude-oneoffs"
+              checked={excludeOneOffs}
+              onCheckedChange={setExcludeOneOffs}
+            />
+            <Label htmlFor="exclude-oneoffs" className="text-sm">
+              Exclude marked one-offs
+            </Label>
+          </div>
+        </div>
+
+        {isLoading ? (
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <Card>
+                <CardContent className="pt-4">
+                  <p className="text-xs text-muted-foreground">Avg / month</p>
+                  <p className="text-xl font-medium">
+                    {formatCurrency(avgMonthly)}
+                  </p>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardContent className="pt-4">
+                  <p className="text-xs text-muted-foreground">
+                    Marked one-offs
+                  </p>
+                  <p className="text-xl font-medium">
+                    {formatCurrency(oneOffImpact)}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {excludeOneOffs ? "excluded below" : "included below"}
+                  </p>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardContent className="pt-4">
+                  <p className="text-xs text-muted-foreground">
+                    Potential saving
+                  </p>
+                  <p className="text-xl font-medium text-[var(--color-success)]">
+                    {formatCurrency(totalPotentialSaving)}/mo
+                  </p>
+                </CardContent>
+              </Card>
+            </div>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Monthly spending</CardTitle>
+              </CardHeader>
+              <CardContent className="h-72">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={chartData}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="month" fontSize={11} />
+                    <YAxis
+                      fontSize={11}
+                      tickFormatter={(v) => `${Math.round(v / 1000)}k`}
+                    />
+                    <Tooltip formatter={(v: number) => formatCurrency(v)} />
+                    <Bar
+                      dataKey="Essentials"
+                      stackId="a"
+                      fill={TIER_COLORS.Essentials}
+                    />
+                    <Bar
+                      dataKey="Lifestyle"
+                      stackId="a"
+                      fill={TIER_COLORS.Lifestyle}
+                    />
+                    <Bar dataKey="Other" stackId="a" fill={TIER_COLORS.Other} />
+                    <Line
+                      type="monotone"
+                      dataKey="avg3"
+                      name="3-mo avg"
+                      stroke="#444"
+                      strokeDasharray="4 3"
+                      dot={false}
+                    />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Where to cut</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                {candidates.length === 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    Nothing stands out yet. Needs at least 3 completed months.
+                  </p>
+                )}
+                {candidates.map((c) => (
+                  <div
+                    key={c.id}
+                    className="flex items-start justify-between gap-3"
+                  >
+                    <div>
+                      <p className="text-sm font-medium">{c.title}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {c.evidence}
+                      </p>
+                    </div>
+                    <Badge variant="outline" className="shrink-0">
+                      ~{formatCurrency(c.monthlySaving)}/mo
+                    </Badge>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex-row items-center justify-between">
+                <CardTitle className="text-base">AI summary</CardTitle>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={generateAi}
+                  disabled={aiLoading}
+                >
+                  <SparklesIcon className="h-4 w-4 mr-1" />
+                  {aiLoading ? "Thinking…" : aiText ? "Regenerate" : "Generate"}
+                </Button>
+              </CardHeader>
+              <CardContent>
+                {aiError && (
+                  <p className="text-sm text-destructive">{aiError}</p>
+                )}
+                {aiText ? (
+                  <p className="text-sm whitespace-pre-wrap">{aiText}</p>
+                ) : (
+                  !aiError && (
+                    <p className="text-xs text-muted-foreground">
+                      Sends only monthly and category totals, never merchants or
+                      notes.
+                    </p>
+                  )
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">
+                  Top categories by month
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="overflow-x-auto">
+                <table className="text-xs w-full">
+                  <thead>
+                    <tr className="text-muted-foreground">
+                      <th className="text-left font-normal pb-2 pr-3">
+                        Category
+                      </th>
+                      {series.map((b) => (
+                        <th
+                          key={b.month}
+                          className="text-right font-normal pb-2 px-1"
+                        >
+                          {monthLabel(b.month)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {topCategories.map((cat) => (
+                      <tr
+                        key={cat}
+                        className="cursor-pointer hover:bg-muted/50"
+                        onClick={() => setDrillCategory(cat)}
+                      >
+                        <td className="py-1 pr-3 whitespace-nowrap">{cat}</td>
+                        {series.map((b) => (
+                          <td
+                            key={b.month}
+                            className="text-right px-1 tabular-nums"
+                          >
+                            {b.byCategory[cat]
+                              ? Math.round(b.byCategory[cat])
+                              : "–"}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Marked one-offs</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2">
+                {oneOffs.length === 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    None. Flag big one-time purchases (car, jewellery) as
+                    “exclude from budget” in Transactions.
+                  </p>
+                )}
+                {oneOffs.map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex items-center justify-between text-sm"
+                  >
+                    <span>
+                      {format(new Date(t.date), "MMM d, yyyy")} ·{" "}
+                      {t.merchant?.name}
+                    </span>
+                    <span className="flex items-center gap-3">
+                      <span className="tabular-nums">
+                        {formatCurrency(
+                          t.paymentAmount ?? t.amount,
+                          t.paymentCurrency
+                        )}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => includeAgain(t.id)}
+                      >
+                        Include again
+                      </Button>
+                    </span>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        <CategoryDrilldownSheet
+          open={drillCategory !== null}
+          onOpenChange={(o) => !o && setDrillCategory(null)}
+          categoryName={drillCategory ?? ""}
+          transactions={drillTransactions}
+          currency={CURRENCY}
+        />
+      </div>
+    </div>
+  );
+};
+
+export default Insights;
