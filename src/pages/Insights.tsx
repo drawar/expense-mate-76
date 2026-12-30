@@ -154,7 +154,9 @@ const Insights: React.FC = () => {
     setAiError(null);
     try {
       setAiText(
-        await fetchAiSummary(buildAiPayload(series, candidates, CURRENCY))
+        await fetchAiSummary(
+          buildAiPayload(series, candidates, CURRENCY, allTransactions)
+        )
       );
     } catch (e) {
       setAiError(e instanceof Error ? e.message : "AI summary failed");

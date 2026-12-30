@@ -3,12 +3,15 @@
  *
  * Privacy: sends monthly/category totals, the rule-based cut candidates and
  * the top merchants (name, category, monthly amounts, purchase count) so the
- * summary can be specific. No notes, tags, card/account details or
- * individual transactions are sent.
+ * summary can be specific. For large expenses it also sends trips (by tag,
+ * split into flights/lodging/food/...) and big purchases with the user's
+ * notes and tags (the user has approved this). No card/account details.
  */
 import { supabase } from "@/integrations/supabase/client";
 import type { MonthlyBucket } from "@/utils/insights/monthlyTrend";
 import type { CutCandidate } from "@/utils/insights/cutCandidates";
+import type { Currency, Transaction } from "@/types";
+import { buildBigSpend, type BigSpendContext } from "@/utils/insights/bigSpend";
 
 /**
  * Standing context from the user that the summary must respect. Edit here to
@@ -39,6 +42,8 @@ export interface AiSummaryPayload {
     /** Amount per month, aligned with `months`. */
     monthly: number[];
   }>;
+  /** Trips (by tag) with spend split by bucket, plus big non-trip purchases. */
+  bigSpend?: BigSpendContext;
   candidates: Array<{
     rule: string;
     title: string;
@@ -53,6 +58,7 @@ export function buildAiPayload(
   series: MonthlyBucket[],
   candidates: CutCandidate[],
   currency: string,
+  transactions: Transaction[] = [],
   now: Date = new Date()
 ): AiSummaryPayload {
   const currentKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -80,6 +86,12 @@ export function buildAiPayload(
   return {
     currency,
     notes: AI_USER_NOTES,
+    bigSpend: buildBigSpend(
+      transactions,
+      currency as Currency,
+      series.length,
+      now
+    ),
     months: series.map((b) => ({
       month: b.month,
       partial: b.month === currentKey,
