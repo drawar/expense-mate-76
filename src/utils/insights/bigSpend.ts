@@ -51,7 +51,7 @@ const TRIP_TAG = new RegExp(`^(.+)-(${MONTHS.join("|")})-(\\d{4})$`);
 const AIRLINE =
   /air canada|airline|airways|westjet|flair|porter|cathay|scoot|airasia|jetstar|vietjet|bamboo air|singapore air|\bana\b|\bjal\b|delta|united air|american air|lufthansa|air france|klm|iberia|ryanair|easyjet|vueling|emirates|qatar air|turkish air/i;
 const LODGING =
-  /hotel|inn\b|resort|hostel|hyatt|marriott|hilton|airbnb|booking\.com|expedia|trip\.com|agoda|langham|meridien|sheraton|westin|fairmont|ritz|four seasons|accor|ihg|holiday inn|lodg|villa|motel/i;
+  /hotel|inn\b|resort|hostel|hyatt|marriott|hilton|airbnb|booking\.com|expedia|trip\.com|agoda|langham|thompson|meridien|sheraton|westin|fairmont|ritz|four seasons|accor|ihg|holiday inn|lodg|villa|motel/i;
 const TRANSPORT =
   /grab|uber|lyft|taxi|cab\b|transit|metro|subway|rail|train|sncf|renfe|rental|hertz|avis|bolt|didi|gojek|bus\b|ferry|parking|presto|compass|ttc|petro|shell|esso|gas\b/i;
 const CONNECTIVITY =
@@ -73,7 +73,20 @@ const SHOP_CATS = new Set([
   "Hobbies & Recreation",
 ]);
 
-export function bucketFor(merchant: string, category: string): SpendBucket {
+const TAX_REFUND = /global blue|tax refund|vat refund/i;
+const NOTE_LODGING = /hotel|stay|lodging|accommodation|airbnb|resort/i;
+const NOTE_FLIGHT = /flight|airline|airfare/i;
+
+export function bucketFor(
+  merchant: string,
+  category: string,
+  notes = ""
+): SpendBucket {
+  // Tax refunds offset the shopping they relate to.
+  if (TAX_REFUND.test(merchant)) return "Shopping";
+  // The user's note says what the charge was for (e.g. an Amex Travel booking).
+  if (NOTE_LODGING.test(notes)) return "Lodging";
+  if (NOTE_FLIGHT.test(notes)) return "Flights";
   if (AIRLINE.test(merchant)) return "Flights";
   if (LODGING.test(merchant)) return "Lodging";
   if (CONNECTIVITY.test(merchant)) return "Connectivity";
@@ -121,6 +134,8 @@ export interface TripSummary {
     bucket: SpendBucket;
     amount: number;
     count: number;
+    /** The user's notes on this merchant's charges: what they were for. */
+    notes: string[];
   }>;
   /** Number of separate purchases at airlines (bookings). */
   flightBookings: number;
@@ -177,7 +192,7 @@ export function buildBigSpend(
     const byBucket: Partial<Record<SpendBucket, number>> = {};
     const merch = new Map<
       string,
-      { bucket: SpendBucket; amount: number; count: number }
+      { bucket: SpendBucket; amount: number; count: number; notes: Set<string> }
     >();
     const notes = new Set<string>();
     let total = 0;
@@ -185,15 +200,23 @@ export function buildBigSpend(
     for (const t of txs) {
       const amt = netAmount(t, currency);
       const name = t.merchant?.name ?? "Unknown";
-      const bucket = bucketFor(name, getEffectiveCategory(t));
+      const bucket = bucketFor(name, getEffectiveCategory(t), t.notes ?? "");
       total += amt;
       byBucket[bucket] = (byBucket[bucket] ?? 0) + amt;
       if (bucket === "Flights" && amt > 0) flightBookings += 1;
-      const cur = merch.get(name) ?? { bucket, amount: 0, count: 0 };
+      const cur = merch.get(name) ?? {
+        bucket,
+        amount: 0,
+        count: 0,
+        notes: new Set<string>(),
+      };
       cur.amount += amt;
       cur.count += 1;
       merch.set(name, cur);
-      if (t.notes?.trim()) notes.add(clip(t.notes.trim()));
+      if (t.notes?.trim()) {
+        notes.add(clip(t.notes.trim()));
+        cur.notes.add(clip(t.notes.trim()));
+      }
     }
     trips.push({
       trip: tag,
@@ -212,6 +235,7 @@ export function buildBigSpend(
           bucket: m.bucket,
           amount: r(m.amount),
           count: m.count,
+          notes: [...m.notes].slice(0, 3),
         })),
       flightBookings,
       notes: [...notes].slice(0, BIG_SPEND.maxNotes),

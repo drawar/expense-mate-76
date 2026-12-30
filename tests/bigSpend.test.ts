@@ -37,6 +37,17 @@ describe("bigSpend", () => {
     expect(bucketFor("Grab", "Transportation")).toBe("Transport");
   });
 
+  it("uses notes and tax-refund merchants for bucketing", () => {
+    expect(
+      bucketFor(
+        "American Express Travel",
+        "Travel & Vacation",
+        "Thompson Madrid hotel stay"
+      )
+    ).toBe("Lodging");
+    expect(bucketFor("Global Blue Tax Refund", "Other")).toBe("Shopping");
+  });
+
   it("splits a trip by bucket and counts bookings, excluding Cathay", () => {
     const tag = "paris-may-2026";
     const ctx = buildBigSpend(
