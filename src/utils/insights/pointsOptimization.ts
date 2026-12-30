@@ -26,8 +26,12 @@ export interface CardOutcome {
   cardId: string;
   cardName: string;
   points: number;
-  /** Points converted to the target miles currency. */
+  /** Points converted to the target miles currency (gross). */
   value: number;
+  /** Foreign-transaction fee on this card, expressed in target miles. */
+  fee: number;
+  /** value - fee: what the comparison ranks on. */
+  net: number;
 }
 
 export interface TransactionOptimization {
@@ -35,7 +39,7 @@ export interface TransactionOptimization {
   category: string;
   actual: CardOutcome;
   best: CardOutcome;
-  /** best.value - actual.value, in target miles. 0 when actual is already best. */
+  /** best.net - actual.net, in target miles. 0 when actual is already best. */
   missed: number;
   /** All outcomes, best first. */
   outcomes: CardOutcome[];
@@ -72,6 +76,11 @@ export interface OptimizeInput {
   /** Conversion rate reward currency -> target miles currency (1 for same). */
   rates: Record<string, number | null>;
   getCategory: (tx: Transaction) => string;
+  /**
+   * FX fee for using `card` on `tx`, expressed in target miles (0 when the
+   * purchase is not in a foreign currency for that card).
+   */
+  feeMiles?: (card: OptimizationCard, tx: Transaction) => number;
   /** Ignore misses smaller than this many target miles. */
   minMissed?: number;
   onProgress?: (done: number, total: number) => void;
@@ -88,6 +97,7 @@ export async function optimizePoints({
   calcPoints,
   rates,
   getCategory,
+  feeMiles,
   minMissed = 5,
   onProgress,
   concurrency = 12,
@@ -128,11 +138,14 @@ export async function optimizePoints({
         const points = await calcPoints(card, tx);
         const value = valueOf(card, points);
         if (value == null) continue;
+        const fee = feeMiles?.(card, tx) ?? 0;
         outcomes.push({
           cardId: card.id,
           cardName: card.name,
           points,
           value,
+          fee,
+          net: value - fee,
         });
       } catch {
         // No rule / calculation failure for this card: not comparable.
@@ -144,14 +157,14 @@ export async function optimizePoints({
       skipped++;
       return;
     }
-    outcomes.sort((a, b) => b.value - a.value);
+    outcomes.sort((a, b) => b.net - a.net);
     const best = outcomes[0];
     rows.push({
       transaction: tx,
       category: getCategory(tx),
       actual,
-      best: best.value > actual.value ? best : actual,
-      missed: Math.max(0, best.value - actual.value),
+      best: best.net > actual.net ? best : actual,
+      missed: Math.max(0, best.net - actual.net),
       outcomes,
     });
   };
@@ -179,7 +192,7 @@ export function summarize(
   minMissed = 5
 ): OptimizationSummary {
   const material = rows.filter((r) => r.missed >= minMissed);
-  const totalActual = rows.reduce((s, r) => s + r.actual.value, 0);
+  const totalActual = rows.reduce((s, r) => s + r.actual.net, 0);
   const totalMissed = material.reduce((s, r) => s + r.missed, 0);
   const totalBest = totalActual + totalMissed;
 

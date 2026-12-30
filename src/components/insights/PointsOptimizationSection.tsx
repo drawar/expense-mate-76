@@ -15,6 +15,11 @@ import {
   MAX_ANALYZED,
   usePointsOptimization,
 } from "@/hooks/usePointsOptimization";
+import { Input } from "@/components/ui/input";
+import {
+  DEFAULT_CENTS_PER_MILE,
+  FX_FEE_RATE_BY_CARD_CURRENCY,
+} from "@/utils/insights/fxFees";
 import type { Transaction } from "@/types";
 
 interface Props {
@@ -30,6 +35,7 @@ export const PointsOptimizationSection: React.FC<Props> = ({
 }) => {
   const { paymentMethods } = usePaymentMethods();
   const [targetId, setTargetId] = useState("");
+  const [centsPerMile, setCentsPerMile] = useState(DEFAULT_CENTS_PER_MILE);
   const { status, progress, result, error, run } = usePointsOptimization();
 
   const inRange = useMemo(() => {
@@ -47,17 +53,33 @@ export const PointsOptimizationSection: React.FC<Props> = ({
           <p className="text-xs text-muted-foreground mt-1">
             Re-runs each purchase on your last {months} months through every
             active credit card's rules and compares the miles earned, in one
-            currency. Uses your current card rules. Monthly caps aren't applied,
-            so savings are an upper bound.
+            currency, net of foreign-transaction fees (
+            {Object.entries(FX_FEE_RATE_BY_CARD_CURRENCY)
+              .map(([cur, r]) => `${cur} cards ${(r * 100).toFixed(2)}%`)
+              .join(", ")}
+            ; fees are converted to miles at the value you set). Monthly caps
+            aren't applied, so savings are an upper bound.
           </p>
         </div>
         <div className="flex flex-col items-end gap-2 shrink-0">
           <MilesCurrencySelector value={targetId} onChange={setTargetId} />
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            1 mile is worth
+            <Input
+              type="number"
+              step="0.1"
+              min="0.1"
+              value={centsPerMile}
+              onChange={(e) => setCentsPerMile(Number(e.target.value) || 0)}
+              className="h-8 w-16 text-right"
+            />
+            ¢
+          </label>
           <Button
             size="sm"
             variant="outline"
             disabled={!targetId || status === "running"}
-            onClick={() => run(inRange, paymentMethods, targetId)}
+            onClick={() => run(inRange, paymentMethods, targetId, centsPerMile)}
           >
             <CoinsIcon className="h-4 w-4 mr-1" />
             {status === "running"
@@ -197,10 +219,10 @@ export const PointsOptimizationSection: React.FC<Props> = ({
                             {r.transaction.merchant?.name}
                           </td>
                           <td className="py-1 pr-3 whitespace-nowrap">
-                            {r.actual.cardName} ({fmt(r.actual.value)})
+                            {r.actual.cardName} ({fmt(r.actual.net)})
                           </td>
                           <td className="py-1 pr-3 whitespace-nowrap">
-                            {r.best.cardName} ({fmt(r.best.value)})
+                            {r.best.cardName} ({fmt(r.best.net)})
                           </td>
                           <td className="py-1 text-right tabular-nums text-[var(--color-success)]">
                             +{fmt(r.missed)}
@@ -215,8 +237,9 @@ export const PointsOptimizationSection: React.FC<Props> = ({
 
             <p className="text-[11px] text-muted-foreground">
               Doesn't account for merchant acceptance (e.g. Costco takes only
-              Visa/Mastercard), foreign-transaction fees, annual fees, or point
-              values beyond the conversion rates in your catalog.
+              Visa/Mastercard), annual fees, or point values beyond the
+              conversion rates in your catalog. FX fee rates are assumptions set
+              in src/utils/insights/fxFees.ts.
             </p>
           </>
         )}

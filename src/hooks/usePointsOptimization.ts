@@ -18,6 +18,7 @@ import {
   type OptimizationSummary,
   type TransactionOptimization,
 } from "@/utils/insights/pointsOptimization";
+import { DEFAULT_CENTS_PER_MILE, fxFeeRate } from "@/utils/insights/fxFees";
 import type { Currency, PaymentMethod, Transaction } from "@/types";
 
 /** Newest-first cap, to keep the analysis responsive. */
@@ -43,7 +44,8 @@ export function usePointsOptimization() {
     async (
       transactions: Transaction[],
       paymentMethods: PaymentMethod[],
-      targetCurrencyId: string
+      targetCurrencyId: string,
+      centsPerMile: number = DEFAULT_CENTS_PER_MILE
     ) => {
       setStatus("running");
       setError(null);
@@ -97,23 +99,42 @@ export function usePointsOptimization() {
           .sort((a, b) => b.date.localeCompare(a.date));
         const sample = eligible.slice(0, MAX_ANALYZED);
 
-        const calcPoints = async (card: OptimizationCard, tx: Transaction) => {
+        // Statement amount in a card's own currency (undefined if the purchase
+        // is already in that currency, i.e. not a foreign transaction).
+        const statementAmount = (card: OptimizationCard, tx: Transaction) => {
           const cardCurrency = (card.paymentMethod.currency ||
             "CAD") as Currency;
-          // Points use the statement amount in the card's own currency.
-          let convertedAmount: number | undefined;
-          let convertedCurrency: string | undefined;
-          if (tx.currency !== cardCurrency) {
-            convertedAmount =
+          if (tx.currency === cardCurrency) return undefined;
+          return {
+            cardCurrency,
+            amount:
               cardCurrency === tx.paymentCurrency
                 ? tx.paymentAmount
                 : CurrencyService.convert(
                     tx.paymentAmount,
                     tx.paymentCurrency,
                     cardCurrency
-                  );
-            convertedCurrency = cardCurrency;
-          }
+                  ),
+          };
+        };
+
+        // FX fee on this card for this purchase, in target miles. Cash value
+        // of a mile is `centsPerMile` (CAD).
+        const feeMiles = (card: OptimizationCard, tx: Transaction) => {
+          const stmt = statementAmount(card, tx);
+          if (!stmt) return 0;
+          const feeCad = CurrencyService.convert(
+            stmt.amount * fxFeeRate(card.paymentMethod),
+            stmt.cardCurrency,
+            "CAD"
+          );
+          return feeCad / (centsPerMile / 100);
+        };
+
+        const calcPoints = async (card: OptimizationCard, tx: Transaction) => {
+          const stmt = statementAmount(card, tx);
+          const convertedAmount = stmt?.amount;
+          const convertedCurrency = stmt?.cardCurrency;
           const input: CalculationInput = {
             amount: tx.amount,
             currency: tx.currency,
@@ -143,6 +164,7 @@ export function usePointsOptimization() {
           calcPoints,
           rates,
           getCategory: getEffectiveCategory,
+          feeMiles,
           onProgress: (done, total) => setProgress({ done, total }),
         });
         setResult({ rows, summary, eligibleTotal: eligible.length });

@@ -99,4 +99,30 @@ describe("optimizePoints", () => {
     });
     expect(summary.totalMissed).toBe(0);
   });
+
+  it("nets foreign-transaction fees against miles when ranking cards", async () => {
+    // b earns more gross miles but pays a 150-mile FX fee, so a is better.
+    const { rows, summary } = await optimizePoints({
+      ...base,
+      transactions: [tx("1", "a")],
+      cards: [card("a"), card("b")],
+      calcPoints: async (c) => (c.id === "a" ? 100 : 200),
+      feeMiles: (c) => (c.id === "b" ? 150 : 0),
+    });
+    expect(rows[0].best.cardId).toBe("a");
+    expect(rows[0].missed).toBe(0);
+    expect(summary.totalMissed).toBe(0);
+  });
+
+  it("still recommends the other card when it wins after fees", async () => {
+    const { rows } = await optimizePoints({
+      ...base,
+      transactions: [tx("1", "a")],
+      cards: [card("a"), card("b")],
+      calcPoints: async (c) => (c.id === "a" ? 100 : 400),
+      feeMiles: (c) => (c.id === "a" ? 60 : 0),
+    });
+    expect(rows[0].best.cardId).toBe("b");
+    expect(rows[0].missed).toBe(400 - (100 - 60));
+  });
 });
