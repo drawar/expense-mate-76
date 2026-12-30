@@ -38,6 +38,7 @@ serve(async (req) => {
     "A numbered list of 3-5 actions ranked by monthly saving. Each item: the specific merchant or category, what the data shows (amount, count, trend), a concrete action with a number (a cap, a frequency, or cancel), and the estimated monthly saving. Example: **Uber Eats**: 9 orders, $310/mo and rising. Cap at 4 orders/mo, save ~$170/mo.",
     "## Quick wins",
     "1-3 short bullets for recurring or subscription-style charges worth reviewing.",
+    "The input may include a `notes` array of standing instructions from the user. Treat them as authoritative: follow them over your own inference, and never suggest cutting anything they say to exclude. Where a month-over-month swing is mostly explained by an excluded merchant, say the underlying trend is flat rather than blaming it.",
     "Rules: use only numbers present in the input; never invent merchants or amounts; no generic advice like 'set a budget' or 'track spending'; if the data does not support a suggestion, leave it out. Be concise, and finish every section.",
   ].join("\n");
 

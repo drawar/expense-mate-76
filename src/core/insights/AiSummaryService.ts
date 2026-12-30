@@ -10,8 +10,18 @@ import { supabase } from "@/integrations/supabase/client";
 import type { MonthlyBucket } from "@/utils/insights/monthlyTrend";
 import type { CutCandidate } from "@/utils/insights/cutCandidates";
 
+/**
+ * Standing context from the user that the summary must respect. Edit here to
+ * add more.
+ */
+export const AI_USER_NOTES: string[] = [
+  "Cathay Pacific charges are booking-and-cancellation churn, not real spending. Exclude Cathay Pacific from the analysis and from any cut suggestions. When a refund does not match its booking, the difference is the cancellation fee the user had to pay, not a data error.",
+];
+
 export interface AiSummaryPayload {
   currency: string;
+  /** Standing user instructions; treated as authoritative by the model. */
+  notes: string[];
   /** Last entry may be the current, still-incomplete month (partial: true). */
   months: Array<{
     month: string;
@@ -69,6 +79,7 @@ export function buildAiPayload(
 
   return {
     currency,
+    notes: AI_USER_NOTES,
     months: series.map((b) => ({
       month: b.month,
       partial: b.month === currentKey,
