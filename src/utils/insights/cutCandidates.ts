@@ -107,7 +107,7 @@ const NON_DISCRETIONARY_CATEGORIES = new Set([
   "Cash & ATM",
 ]);
 
-function isCuttableMerchant(name: string, category: string | undefined) {
+export function isCuttableMerchant(name: string, category: string | undefined) {
   if (NON_DISCRETIONARY_MERCHANT.test(name)) return false;
   if (category && NON_DISCRETIONARY_CATEGORIES.has(category)) return false;
   return true;

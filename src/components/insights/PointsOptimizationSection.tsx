@@ -21,6 +21,7 @@ import {
   FX_FEE_RATE_BY_CARD_CURRENCY,
 } from "@/utils/insights/fxFees";
 import type { Transaction } from "@/types";
+import { findRecurringHabits } from "@/utils/insights/recurringHabits";
 
 interface Props {
   transactions: Transaction[];
@@ -44,6 +45,11 @@ export const PointsOptimizationSection: React.FC<Props> = ({
   }, [transactions, months]);
 
   const summary = result?.summary;
+  const habits = useMemo(
+    () => (result ? findRecurringHabits(result.rows) : []),
+    [result]
+  );
+  const alreadyBestCount = habits.filter((h) => h.alreadyBest).length;
 
   return (
     <Card>
@@ -135,36 +141,60 @@ export const PointsOptimizationSection: React.FC<Props> = ({
               .
             </p>
 
-            {summary.switches.length === 0 ? (
+            {habits.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                You used the best card on nearly every purchase.
+                No recurring merchants found in this window.
               </p>
             ) : (
               <section>
-                <h3 className="text-sm font-semibold mb-2">
-                  Switch these habits
+                <h3 className="text-sm font-semibold">
+                  Recurring habits: best card going forward
                 </h3>
-                <div className="flex flex-col gap-2">
-                  {summary.switches.slice(0, 8).map((s) => (
-                    <div
-                      key={`${s.fromCardId}>${s.toCardId}`}
-                      className="flex items-start justify-between gap-3 text-sm"
-                    >
-                      <div className="min-w-0">
-                        <p className="flex items-center gap-1.5 font-medium">
-                          {s.fromCardName}
-                          <ArrowRightIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                          {s.toCardName}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {s.count} purchases, e.g. {s.examples.join(", ")}
-                        </p>
+                <p className="text-xs text-muted-foreground mb-2">
+                  Merchants you keep coming back to, with the next purchase
+                  predicted from your usual interval.
+                  {alreadyBestCount > 0
+                    ? ` ${alreadyBestCount} of ${habits.length} are already on their best card.`
+                    : ""}
+                </p>
+                <div className="flex flex-col gap-3">
+                  {habits
+                    .filter((h) => !h.alreadyBest)
+                    .slice(0, 10)
+                    .map((h) => (
+                      <div
+                        key={h.merchant}
+                        className="flex items-start justify-between gap-3 text-sm"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-medium truncate">{h.merchant}</p>
+                          <p className="flex flex-wrap items-center gap-1.5 text-xs">
+                            {h.currentCardName}
+                            <ArrowRightIcon className="h-3 w-3 text-muted-foreground" />
+                            <span className="font-medium">
+                              {h.bestCardName}
+                            </span>
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {h.count} purchases, about every{" "}
+                            {Math.round(h.medianIntervalDays)} days, avg{" "}
+                            {fmt(h.avgAmount)} {h.amountCurrency}. Next likely ~
+                            {format(h.nextExpected, "MMM d")}.
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right tabular-nums text-[var(--color-success)]">
+                          +{fmt(h.monthlyGain)}/mo
+                          <p className="text-xs text-muted-foreground">
+                            ~{fmt(h.annualGain)}/yr
+                          </p>
+                        </div>
                       </div>
-                      <span className="shrink-0 text-[var(--color-success)] tabular-nums">
-                        +{fmt(s.missed)}
-                      </span>
-                    </div>
-                  ))}
+                    ))}
+                  {alreadyBestCount === habits.length && (
+                    <p className="text-sm text-muted-foreground">
+                      All your recurring merchants are on the best card.
+                    </p>
+                  )}
                 </div>
               </section>
             )}
