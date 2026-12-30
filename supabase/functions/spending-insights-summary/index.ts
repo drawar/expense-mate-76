@@ -50,7 +50,8 @@ serve(async (req) => {
     },
     body: JSON.stringify({
       model: MODEL,
-      max_tokens: 1500,
+      // Generous: any reasoning tokens count against this, not just visible text.
+      max_tokens: 8000,
       system,
       messages: [{ role: "user", content: JSON.stringify(payload) }],
     }),
@@ -67,5 +68,9 @@ serve(async (req) => {
     .map((b: { text: string }) => b.text)
     .join("\n")
     .trim();
-  return json({ summary });
+  return json({
+    summary,
+    stop_reason: data.stop_reason,
+    usage: data.usage,
+  });
 });

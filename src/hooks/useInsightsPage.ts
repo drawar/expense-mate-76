@@ -17,6 +17,7 @@ import {
 } from "@/utils/insights/monthlyTrend";
 import {
   findCutCandidates,
+  totalMonthlySaving,
   type CutCandidate,
 } from "@/utils/insights/cutCandidates";
 import { PARENT_CATEGORIES } from "@/utils/constants/categories";
@@ -140,7 +141,7 @@ export function useInsightsPage(currency: Currency): UseInsightsPageResult {
     series,
     seriesAll,
     candidates,
-    totalPotentialSaving: candidates.reduce((s, c) => s + c.monthlySaving, 0),
+    totalPotentialSaving: totalMonthlySaving(candidates),
     oneOffs,
     parentBudgets,
   };

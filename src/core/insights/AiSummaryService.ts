@@ -113,5 +113,8 @@ export async function fetchAiSummary(
   );
   if (error) throw new Error(error.message || "AI summary failed");
   if (!data?.summary) throw new Error("AI summary returned no content");
-  return data.summary as string;
+  const text = data.summary as string;
+  return data.stop_reason === "max_tokens"
+    ? `${text}\n\n_The summary was cut off. Press Regenerate to try again._`
+    : text;
 }

@@ -97,6 +97,9 @@ describe("buildMonthlyTrend", () => {
   });
 });
 
+const flatten = (cs: ReturnType<typeof findCutCandidates>) =>
+  cs.flatMap((c) => [c, ...c.related]);
+
 describe("findCutCandidates", () => {
   const series = (vals: number[], cat = "Dining Out") =>
     vals.map((v, i) => ({
@@ -114,7 +117,7 @@ describe("findCutCandidates", () => {
     const r = findCutCandidates({
       series: series([100, 100, 100, 200, 200, 200, 50]),
     });
-    expect(r.some((c) => c.rule === "rising-category")).toBe(true);
+    expect(flatten(r).some((c) => c.rule === "rising-category")).toBe(true);
   });
 
   it("stays silent on flat, small spend", () => {
@@ -134,7 +137,7 @@ describe("findCutCandidates", () => {
       series: series([300, 300, 300, 300, 300, 300, 10]),
       parentBudgets: { Lifestyle: 200 },
     });
-    const c = r.find((x) => x.rule === "over-allocation");
+    const c = flatten(r).find((x) => x.rule === "over-allocation");
     expect(c?.monthlySaving).toBeCloseTo(100);
   });
 
@@ -145,5 +148,50 @@ describe("findCutCandidates", () => {
     });
     for (let i = 1; i < r.length; i++)
       expect(r[i - 1].monthlySaving).toBeGreaterThanOrEqual(r[i].monthlySaving);
+  });
+
+  it("merges overlapping parent-level and rising lines so totals don't double-count", () => {
+    const mk = (m: string, travel: number, dining: number) => ({
+      month: m,
+      total: travel + dining,
+      txCount: 2,
+      byCategory: { "Travel & Vacation": travel, "Dining Out": dining },
+      byTier: { Essentials: 0, Lifestyle: travel + dining, Other: 0 },
+      byMerchant: {},
+      merchantCategory: {},
+    });
+    const r = findCutCandidates({
+      series: [
+        mk("2026-01", 500, 200),
+        mk("2026-02", 500, 200),
+        mk("2026-03", 500, 200),
+        mk("2026-04", 2000, 200),
+        mk("2026-05", 2000, 200),
+        mk("2026-06", 2000, 200),
+        mk("2026-07", 0, 0),
+      ],
+      parentBudgets: { Lifestyle: 600 },
+    });
+    const over = r.find((c) => c.rule === "over-allocation");
+    expect(over).toBeDefined();
+    // Travel climbing is folded into the Lifestyle over-allocation line.
+    expect(r.some((c) => c.rule === "rising-category")).toBe(false);
+    expect(over!.related.some((c) => c.rule === "rising-category")).toBe(true);
+  });
+
+  it("does not suggest cancelling card payments as subscriptions", () => {
+    const mk = (m: string) => ({
+      month: m,
+      total: 16,
+      txCount: 1,
+      byCategory: { "Financial Services": 16 },
+      byTier: { Essentials: 0, Lifestyle: 0, Other: 16 },
+      byMerchant: { "American Express": { amount: 16, count: 1 } },
+      merchantCategory: { "American Express": "Financial Services" },
+    });
+    const r = findCutCandidates({
+      series: ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05"].map(mk),
+    });
+    expect(r.some((c) => c.rule === "recurring")).toBe(false);
   });
 });

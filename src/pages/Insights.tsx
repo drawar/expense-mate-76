@@ -26,6 +26,11 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
+import {
+  Tooltip as UiTooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { Label } from "@/components/ui/label";
 import CategoryDrilldownSheet from "@/components/dashboard/CategoryDrilldownSheet";
 import { useCurrencyFormatter } from "@/hooks/useCurrencyFormatter";
@@ -38,6 +43,10 @@ import {
 } from "@/core/insights/AiSummaryService";
 import { getEffectiveCategory } from "@/utils/categoryMapping";
 import { monthKey } from "@/utils/insights/monthlyTrend";
+import {
+  CUT_GROUP_META,
+  groupCandidates,
+} from "@/utils/insights/cutCandidates";
 import type { Currency } from "@/types";
 
 const CURRENCY: Currency = "CAD";
@@ -103,6 +112,12 @@ const Insights: React.FC = () => {
       .slice(0, 8)
       .map(([c]) => c);
   }, [series]);
+
+  const groupedCandidates = useMemo(
+    () => groupCandidates(candidates),
+    [candidates]
+  );
+  const maxSaving = Math.max(1, ...candidates.map((c) => c.monthlySaving));
 
   const completed = series.slice(0, -1);
   const avgMonthly = completed.length
@@ -222,6 +237,9 @@ const Insights: React.FC = () => {
                   <p className="text-xl font-medium text-[var(--color-success)]">
                     {formatCurrency(totalPotentialSaving)}/mo
                   </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    overlaps removed
+                  </p>
                 </CardContent>
               </Card>
             </div>
@@ -266,29 +284,107 @@ const Insights: React.FC = () => {
 
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">Where to cut</CardTitle>
+                <CardTitle className="text-base">
+                  Where to cut{" "}
+                  <span className="text-xs font-normal text-muted-foreground">
+                    (est. monthly saving)
+                  </span>
+                </CardTitle>
+                <p className="text-xs text-muted-foreground">
+                  How much per month you'd save by acting on each line. Related
+                  lines are folded in, so nothing is counted twice. Hover a
+                  figure to see how it's calculated.
+                </p>
               </CardHeader>
-              <CardContent className="flex flex-col gap-3">
+              <CardContent className="flex flex-col gap-6">
                 {candidates.length === 0 && (
                   <p className="text-sm text-muted-foreground">
                     Nothing stands out yet. Needs at least 3 completed months.
                   </p>
                 )}
-                {candidates.map((c) => (
-                  <div
-                    key={c.id}
-                    className="flex items-start justify-between gap-3"
-                  >
-                    <div>
-                      <p className="text-sm font-medium">{c.title}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {c.evidence}
-                      </p>
+                {groupedCandidates.map(({ group, items, subtotal }) => (
+                  <section key={group}>
+                    <div className="flex items-baseline justify-between mb-2">
+                      <div>
+                        <h3 className="text-sm font-semibold">
+                          {CUT_GROUP_META[group].label}
+                        </h3>
+                        <p className="text-xs text-muted-foreground">
+                          {CUT_GROUP_META[group].description}
+                        </p>
+                      </div>
+                      <span className="text-xs text-muted-foreground shrink-0 pl-3">
+                        up to {formatCurrency(subtotal)}/mo
+                      </span>
                     </div>
-                    <Badge variant="outline" className="shrink-0">
-                      ~{formatCurrency(c.monthlySaving)}/mo
-                    </Badge>
-                  </div>
+                    <div className="flex flex-col gap-3">
+                      {items.map((c) => (
+                        <div
+                          key={c.id}
+                          className={
+                            c.drillCategory
+                              ? "cursor-pointer rounded-md -mx-2 px-2 py-1 hover:bg-muted/50"
+                              : "-mx-2 px-2 py-1"
+                          }
+                          onClick={() =>
+                            c.drillCategory && setDrillCategory(c.drillCategory)
+                          }
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium">{c.title}</p>
+                              <p className="text-xs text-muted-foreground">
+                                {c.evidence}
+                              </p>
+                              <p className="text-xs mt-0.5">
+                                <span className="text-muted-foreground">
+                                  Do this:{" "}
+                                </span>
+                                {c.action}
+                              </p>
+                            </div>
+                            <UiTooltip>
+                              <TooltipTrigger asChild>
+                                <div className="shrink-0 text-right">
+                                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground leading-none">
+                                    Save up to
+                                  </p>
+                                  <p className="text-sm font-medium text-[var(--color-success)] tabular-nums">
+                                    {formatCurrency(c.monthlySaving)}
+                                    <span className="text-xs font-normal text-muted-foreground">
+                                      /mo
+                                    </span>
+                                  </p>
+                                </div>
+                              </TooltipTrigger>
+                              <TooltipContent className="max-w-xs text-xs">
+                                {c.formula}
+                              </TooltipContent>
+                            </UiTooltip>
+                          </div>
+                          <div className="mt-1.5 h-1 rounded-full bg-muted">
+                            <div
+                              className="h-1 rounded-full bg-[var(--color-success)]/70"
+                              style={{
+                                width: `${Math.max(2, (c.monthlySaving / maxSaving) * 100)}%`,
+                              }}
+                            />
+                          </div>
+                          {c.related.length > 0 && (
+                            <p className="text-[11px] text-muted-foreground mt-1.5">
+                              Includes (overlapping, not added again):{" "}
+                              {c.related
+                                .map(
+                                  (r) =>
+                                    `${r.category ?? r.title} ${formatCurrency(r.monthlySaving)}/mo`
+                                )
+                                .join(" · ")}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
                 ))}
               </CardContent>
             </Card>
