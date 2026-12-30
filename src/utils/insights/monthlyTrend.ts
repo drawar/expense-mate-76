@@ -22,6 +22,8 @@ export interface MonthlyBucket {
   byCategory: Record<string, number>;
   byTier: Record<SpendingTier, number>;
   byMerchant: Record<string, { amount: number; count: number }>;
+  /** Category each merchant was last seen in this month. */
+  merchantCategory: Record<string, string>;
 }
 
 export interface TrendOptions {
@@ -76,6 +78,7 @@ export function buildMonthlyTrend(
         byCategory: {},
         byTier: emptyTiers(),
         byMerchant: {},
+        merchantCategory: {},
       },
     ])
   );
@@ -98,6 +101,7 @@ export function buildMonthlyTrend(
     m.amount += amount;
     if (amount > 0) m.count += 1;
     bucket.byMerchant[merchant] = m;
+    bucket.merchantCategory[merchant] = category;
   }
 
   // Clamp: refunds can't make a category/merchant/tier negative.

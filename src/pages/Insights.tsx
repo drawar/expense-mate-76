@@ -7,6 +7,8 @@ import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { format, parse } from "date-fns";
 import { SparklesIcon } from "lucide-react";
 import {
@@ -309,12 +311,16 @@ const Insights: React.FC = () => {
                   <p className="text-sm text-destructive">{aiError}</p>
                 )}
                 {aiText ? (
-                  <p className="text-sm whitespace-pre-wrap">{aiText}</p>
+                  <div className="text-sm leading-relaxed [&_h2]:mt-4 [&_h2]:mb-1 [&_h2]:text-sm [&_h2]:font-semibold [&_h2:first-child]:mt-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:mb-1.5 [&_p]:mb-2">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                      {aiText}
+                    </ReactMarkdown>
+                  </div>
                 ) : (
                   !aiError && (
                     <p className="text-xs text-muted-foreground">
-                      Sends only monthly and category totals, never merchants or
-                      notes.
+                      Sends monthly and category totals plus your top merchants.
+                      Never notes, tags or card details.
                     </p>
                   )
                 )}

@@ -106,6 +106,7 @@ describe("findCutCandidates", () => {
       byCategory: { [cat]: v },
       byTier: { Essentials: 0, Lifestyle: v, Other: 0 },
       byMerchant: { [cat]: { amount: v, count: 1 } },
+      merchantCategory: { [cat]: cat },
     }));
 
   it("flags a rising category", () => {
