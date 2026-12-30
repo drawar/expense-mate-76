@@ -1,0 +1,228 @@
+/**
+ * "Points Optimization": re-runs every transaction through every active
+ * credit card's reward rules and shows where a different card would have
+ * earned more, in one target miles currency.
+ */
+import React, { useMemo, useState } from "react";
+import { format, subMonths } from "date-fns";
+import { ArrowRightIcon, CoinsIcon } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { MilesCurrencySelector } from "@/components/simulator/MilesCurrencySelector";
+import { usePaymentMethods } from "@/hooks/usePaymentMethods";
+import {
+  MAX_ANALYZED,
+  usePointsOptimization,
+} from "@/hooks/usePointsOptimization";
+import type { Transaction } from "@/types";
+
+interface Props {
+  transactions: Transaction[];
+  months: number;
+}
+
+const fmt = (n: number) => Math.round(n).toLocaleString();
+
+export const PointsOptimizationSection: React.FC<Props> = ({
+  transactions,
+  months,
+}) => {
+  const { paymentMethods } = usePaymentMethods();
+  const [targetId, setTargetId] = useState("");
+  const { status, progress, result, error, run } = usePointsOptimization();
+
+  const inRange = useMemo(() => {
+    const cutoff = subMonths(new Date(), months).toISOString();
+    return transactions.filter((t) => t.date >= cutoff);
+  }, [transactions, months]);
+
+  const summary = result?.summary;
+
+  return (
+    <Card>
+      <CardHeader className="flex-row items-start justify-between gap-3">
+        <div>
+          <CardTitle className="text-base">Points Optimization</CardTitle>
+          <p className="text-xs text-muted-foreground mt-1">
+            Re-runs each purchase on your last {months} months through every
+            active credit card's rules and compares the miles earned, in one
+            currency. Uses your current card rules. Monthly caps aren't applied,
+            so savings are an upper bound.
+          </p>
+        </div>
+        <div className="flex flex-col items-end gap-2 shrink-0">
+          <MilesCurrencySelector value={targetId} onChange={setTargetId} />
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!targetId || status === "running"}
+            onClick={() => run(inRange, paymentMethods, targetId)}
+          >
+            <CoinsIcon className="h-4 w-4 mr-1" />
+            {status === "running"
+              ? `Analyzing ${progress.done}/${progress.total}…`
+              : result
+                ? "Re-run"
+                : "Analyze"}
+          </Button>
+        </div>
+      </CardHeader>
+
+      <CardContent className="flex flex-col gap-6">
+        {status === "error" && (
+          <p className="text-sm text-destructive">{error}</p>
+        )}
+        {status === "idle" && (
+          <p className="text-sm text-muted-foreground">
+            Pick a miles currency and press Analyze.
+          </p>
+        )}
+
+        {summary && result && (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <p className="text-xs text-muted-foreground">Earned</p>
+                <p className="text-xl font-medium">
+                  {fmt(summary.totalActual)}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Missed</p>
+                <p className="text-xl font-medium text-[var(--color-success)]">
+                  +{fmt(summary.totalMissed)}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Efficiency</p>
+                <p className="text-xl font-medium">
+                  {Math.round(summary.efficiency * 100)}%
+                </p>
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground -mt-3">
+              Analyzed {summary.analyzed} of {result.eligibleTotal} eligible
+              purchases
+              {result.eligibleTotal > MAX_ANALYZED
+                ? ` (newest ${MAX_ANALYZED})`
+                : ""}
+              {summary.skipped > 0
+                ? `; ${summary.skipped} skipped (no comparable rules)`
+                : ""}
+              .
+            </p>
+
+            {summary.switches.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                You used the best card on nearly every purchase.
+              </p>
+            ) : (
+              <section>
+                <h3 className="text-sm font-semibold mb-2">
+                  Switch these habits
+                </h3>
+                <div className="flex flex-col gap-2">
+                  {summary.switches.slice(0, 8).map((s) => (
+                    <div
+                      key={`${s.fromCardId}>${s.toCardId}`}
+                      className="flex items-start justify-between gap-3 text-sm"
+                    >
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-1.5 font-medium">
+                          {s.fromCardName}
+                          <ArrowRightIcon className="h-3.5 w-3.5 text-muted-foreground" />
+                          {s.toCardName}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {s.count} purchases, e.g. {s.examples.join(", ")}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-[var(--color-success)] tabular-nums">
+                        +{fmt(s.missed)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {summary.byCategory.length > 0 && (
+              <section>
+                <h3 className="text-sm font-semibold mb-2">
+                  Where you lose the most
+                </h3>
+                <div className="flex flex-col gap-1">
+                  {summary.byCategory.slice(0, 6).map((c) => (
+                    <div
+                      key={c.category}
+                      className="flex justify-between text-sm"
+                    >
+                      <span>
+                        {c.category}{" "}
+                        <span className="text-xs text-muted-foreground">
+                          ({c.count})
+                        </span>
+                      </span>
+                      <span className="tabular-nums text-muted-foreground">
+                        +{fmt(c.missed)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {summary.topMisses.length > 0 && (
+              <section>
+                <h3 className="text-sm font-semibold mb-2">Biggest misses</h3>
+                <div className="overflow-x-auto">
+                  <table className="text-xs w-full">
+                    <thead>
+                      <tr className="text-muted-foreground text-left">
+                        <th className="font-normal pb-2 pr-3">Date</th>
+                        <th className="font-normal pb-2 pr-3">Merchant</th>
+                        <th className="font-normal pb-2 pr-3">Used</th>
+                        <th className="font-normal pb-2 pr-3">Best</th>
+                        <th className="font-normal pb-2 text-right">Missed</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {summary.topMisses.map((r) => (
+                        <tr key={r.transaction.id}>
+                          <td className="py-1 pr-3 whitespace-nowrap">
+                            {format(new Date(r.transaction.date), "MMM d")}
+                          </td>
+                          <td className="py-1 pr-3">
+                            {r.transaction.merchant?.name}
+                          </td>
+                          <td className="py-1 pr-3 whitespace-nowrap">
+                            {r.actual.cardName} ({fmt(r.actual.value)})
+                          </td>
+                          <td className="py-1 pr-3 whitespace-nowrap">
+                            {r.best.cardName} ({fmt(r.best.value)})
+                          </td>
+                          <td className="py-1 text-right tabular-nums text-[var(--color-success)]">
+                            +{fmt(r.missed)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
+
+            <p className="text-[11px] text-muted-foreground">
+              Doesn't account for merchant acceptance (e.g. Costco takes only
+              Visa/Mastercard), foreign-transaction fees, annual fees, or point
+              values beyond the conversion rates in your catalog.
+            </p>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+};
+
+export default PointsOptimizationSection;

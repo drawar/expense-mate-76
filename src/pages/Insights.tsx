@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/tooltip";
 import { Label } from "@/components/ui/label";
 import CategoryDrilldownSheet from "@/components/dashboard/CategoryDrilldownSheet";
+import { PointsOptimizationSection } from "@/components/insights/PointsOptimizationSection";
 import { useCurrencyFormatter } from "@/hooks/useCurrencyFormatter";
 import { useInsightsPage } from "@/hooks/useInsightsPage";
 import { useTransactionsQuery } from "@/hooks/queries/useTransactionsQuery";
@@ -510,6 +511,11 @@ const Insights: React.FC = () => {
                 ))}
               </CardContent>
             </Card>
+
+            <PointsOptimizationSection
+              transactions={allTransactions}
+              months={range}
+            />
           </div>
         )}
 
