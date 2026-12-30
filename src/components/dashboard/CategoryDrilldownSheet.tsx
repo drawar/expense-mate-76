@@ -24,6 +24,7 @@ import {
 } from "@/utils/constants/categories";
 import { CategoryIcon, type CategoryIconName } from "@/utils/constants/icons";
 import { format, parseISO } from "date-fns";
+import { netAmount } from "@/utils/insights/monthlyTrend";
 import {
   TrendingUp,
   TrendingDown,
@@ -68,7 +69,7 @@ const TransactionRow: React.FC<{
       </div>
       <div className="text-right">
         <div className="font-medium text-sm">
-          {CurrencyService.format(transaction.amount, currency)}
+          {CurrencyService.format(netAmount(transaction, currency), currency)}
         </div>
         {transaction.rewardPoints !== 0 && (
           <div
@@ -104,14 +105,17 @@ const CategoryDrilldownSheet: React.FC<CategoryDrilldownSheetProps> = ({
 
   // Calculate totals
   const currentTotal = useMemo(() => {
-    return categoryTransactions.reduce((sum, tx) => sum + tx.amount, 0);
-  }, [categoryTransactions]);
+    return categoryTransactions.reduce(
+      (sum, tx) => sum + netAmount(tx, currency),
+      0
+    );
+  }, [categoryTransactions, currency]);
 
   const previousTotal = useMemo(() => {
     return previousPeriodTransactions
       .filter((tx) => getEffectiveCategory(tx) === categoryName)
-      .reduce((sum, tx) => sum + tx.amount, 0);
-  }, [previousPeriodTransactions, categoryName]);
+      .reduce((sum, tx) => sum + netAmount(tx, currency), 0);
+  }, [previousPeriodTransactions, categoryName, currency]);
 
   // Calculate change
   const change = currentTotal - previousTotal;
@@ -130,7 +134,7 @@ const CategoryDrilldownSheet: React.FC<CategoryDrilldownSheetProps> = ({
       const name = tx.merchant.name;
       const existing = merchantMap.get(name) || { total: 0, count: 0 };
       merchantMap.set(name, {
-        total: existing.total + tx.amount,
+        total: existing.total + netAmount(tx, currency),
         count: existing.count + 1,
       });
     });
@@ -139,7 +143,7 @@ const CategoryDrilldownSheet: React.FC<CategoryDrilldownSheetProps> = ({
       .map(([name, data]) => ({ name, ...data }))
       .sort((a, b) => b.total - a.total)
       .slice(0, 3);
-  }, [categoryTransactions]);
+  }, [categoryTransactions, currency]);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
